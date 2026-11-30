@@ -1,0 +1,12 @@
+/target
+/Downloads
+*.part
+*.part.meta
+*.wayback.part
+*.aria2
+.vxug-cookies.json
+.vxug-*.json
+.vxug-tui.log
+/cookies.txt
+/cookies.json
+.DS_Store
