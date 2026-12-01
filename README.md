@@ -16,76 +16,9 @@
 
 -----
 
-## Why This Was Rebuilt
 
-The original scraper stopped working because the site changed in three ways:
-
-1. **Cloudflare** now serves a managed challenge and occasionally a **Waiting
-   Room** (`cf-mitigated: challenge`, `__cfwaitingroom_*`). Plain `reqwest`
-   requests cannot pass it.
-2. The main site is a **Phoenix LiveView** application. Folder navigation uses
-   `phx-click` events rather than plain anchor links, so the old Tailwind
-   selector no longer finds all entries.
-3. The old file host **`samples.vx-underground.org` no longer resolves**. The
-   live main site now serves files through **Backblaze B2 presigned URLs**
-   (`s3.us-east-005.backblazeb2.com/vx-underground-main/...`, valid for roughly
-   one hour), while older pages still link to the dead `samples` host and some
-   paths are mirrored on **`https://papers.vx-underground.org/papers/`**.
-
-v0.2 addresses all three changes and provides six independent strategies for
-handling Cloudflare, plus an Internet Archive fallback when live access is
-unavailable.
-
-What's new:
-
-- **Whole-site coverage** beyond Papers: `all`, `builders`, `samples`, and any
-  collection, subfolder, or full URL. Root LiveView collections (including
-  Updates) are discovered directly from `phx-click` events.
-- Current source discovery: `papers.vx-underground.org/papers/` directory
-  trees, Phoenix LiveView parsing, and automatic rewriting of the defunct
-  `samples` host.
-- Cloudflare modes: `direct`, `cookies`, `browser`, `flaresolverr`/`byparr`,
-  `manual`, and `wayback`, along with an `auto` chain and Waiting Room
-  detection.
-- Built-in Chromium CDP solver with headful (Xvfb on Linux) and headless
-  support—no Python or Node.js runtime required.
-- Interactive terminal browser (`--tui`): browse folders, filter and search
-  file metadata, multi-select files, download only selected items, or press
-  **`D`** to download the current folder **and all subfolders** recursively.
-- `--extensions all` keeps every real file type without misclassifying folder
-  or navigation links as downloadable files.
-- Cross-platform default download root: `%USERPROFILE%\Downloads` on Windows,
-  `~/Downloads` on Linux/macOS, or `./Downloads` when no home directory is set
-  (`-o` overrides it).
-- Resumable HTTP downloads, `aria2c` integration, JSON manifests, `--list`,
-  `--download-manifest`, include/exclude regex filters, and Internet Archive
-  fallback.
-- Automated mock-server, TUI-PTY, recursive-folder, Chromium, `aria2c`,
-  manual-PTY, and live Internet Archive test suites.
-
-> **Scope and safety**: This tool can access malware, malware source code, and
-> samples in addition to research papers. Use an isolated VM when downloading
-> from Builders or Samples, never execute downloaded binaries, and avoid
-> continuous broad recursive crawls against the live site. Keep concurrency
-> and request rates modest and respect the site's terms. Non-interactive crawls
-> default to documents and archives; the TUI recursive folder action (`D`)
-> defaults to **all file types**, so review the confirmation panel before
-> pressing Enter.
 
 ---
-
-## Features
-
-| Area | What it does |
-|---|---|
-| Cloudflare | TLS/HTTP2 browser impersonation, imported cookies, built-in Chromium solver, FlareSolverr/Byparr, manual cookie entry, Waiting Room detection, access-denied detection, and automatic cookie refresh |
-| TUI | Full-screen browsing, folder navigation, live filtering, recursive metadata search, multi-select, selective downloads, **recursive folder download (`D`)**, catalog load/save, and background logging |
-| Download | HTTP resume with `Range` + `If-Range`, `.part.meta` binding (URL/ETag/size; changed remotes restart cleanly), atomic `.part` → final rename, `aria2c` engine, `.aria2` resume via sidecar, retries with jitter, clamped `Retry-After`, 429/403/503 handling, content-type validation, and PDF/ZIP/7z/RAR/OLE/MOBI/CHM/TAR magic-byte checks |
-| Crawling | FancyIndex directory pages, Phoenix LiveView pages, generic indexes, BFS with scope and depth limits, include/exclude regex filters, redirect-aware URL handling, URL decoding, and path sanitization |
-| Sources | Whole-site root and all collections (`Papers`, `Builders`, `Samples`, `Malware Analysis`, `Art`, `Archive`, `Updates`), arbitrary paths and full URLs, `papers.vx-underground.org` tree, direct files, and Internet Archive snapshots |
-| Paths | Site-relative output, Windows- and Linux-safe path segments, per-user `Downloads` default, `-o` override, and `--layout auto\|mirror\|relative` |
-| Resume | JSON manifests, `--list`, `--download-manifest`, skipping existing files, and optional size verification |
-| Safety | Path-traversal protection, rejection of HTML/JSON error pages disguised as binary files, redirect limits, automatic host rewrites for the defunct `samples` host, and malware safety warnings |
 
 ---
 
@@ -260,42 +193,6 @@ not required when live access succeeds.
 
 ---
 
-## Downloading Without the TUI (Direct CLI Mode)
-
-You do not need `--tui` to download papers, subfolders, or collections. Omit
-`--tui` and pass a preset, site path, or full URL directly:
-
-```bash
-# Download a preset collection
-vxug-scraper site -o ~/vxug-papers -c 4 -r 1           # Main site Papers (default)
-vxug-scraper papers -o ~/vxug-papers -c 4 -r 1         # Static papers host
-vxug-scraper builders -o ~/vxug-builders -r 1          # Builders (documents/archives)
-vxug-scraper 'Malware Analysis' -o ~/vxug-ma -r 1      # Malware Analysis
-
-# Download a specific subfolder (use --extensions all for code/markdown/binaries too)
-vxug-scraper 'Papers/Windows/AMSI' -o ~/vxug-amsi
-vxug-scraper 'Builders/AnonymousRat' --extensions all -o ~/vxug-rat
-
-# Download a single direct file URL
-vxug-scraper 'https://papers.vx-underground.org/papers/VXUG/Exclusive/HellsGate.pdf' -o ~/vxug-papers
-
-# Filter by filename/URL regex or cap crawl size
-vxug-scraper site --include 'duqu|stuxnet|amsi' -o ~/vxug-filtered
-vxug-scraper site --exclude '(?i)draft|old' --extensions pdf,zip --max-pages 50 -o ~/vxug-papers
-
-# Two-step workflow: crawl metadata first, inspect the list, then download
-vxug-scraper 'Papers/Windows/AMSI' --list -o ~/vxug-amsi
-vxug-scraper --download-manifest ~/vxug-amsi/.vxug-manifest.json -o ~/vxug-amsi
-```
-
-On Windows PowerShell, run the same commands with `.\vxug-scraper.exe` and
-double quotes for paths containing spaces:
-
-```powershell
-.\vxug-scraper.exe "Papers/Windows/AMSI" -o "$env:USERPROFILE\vxug-amsi"
-.\vxug-scraper.exe "Builders/AnonymousRat" --extensions all -o "$env:USERPROFILE\vxug-rat"
-.\vxug-scraper.exe site --include "duqu|stuxnet" -o "$env:USERPROFILE\vxug-papers"
-```
 
 ---
 
